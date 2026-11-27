@@ -225,9 +225,43 @@ adminOrderRoutes.get("/", async (c) => {
       }),
     ]);
 
+    // Fetch total lifetime order counts only for customers on this page
+    const userIds = Array.from(
+      new Set(orders.map((o) => o.userId).filter((id): id is string => Boolean(id))),
+    );
+    const customerOrderCounts: Record<string, number> = {};
+    if (userIds.length > 0) {
+      const countDocs = await ordersCol
+        .aggregate<{ _id: string; count: number }>([
+          {
+            $match: {
+              userId: { $in: userIds },
+              status: { $nin: ["pending_payment", "expired"] },
+            },
+          },
+          {
+            $group: {
+              _id: "$userId",
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray();
+      for (const doc of countDocs) {
+        if (doc._id) {
+          customerOrderCounts[doc._id] = doc.count;
+        }
+      }
+    }
+
+    const ordersWithCounts = orders.map((order) => ({
+      ...order,
+      customerOrderCount: order.userId ? (customerOrderCounts[order.userId] ?? 1) : 1,
+    }));
+
     return c.json({
       success: true,
-      orders,
+      orders: ordersWithCounts,
       pagination: {
         page,
         limit,
