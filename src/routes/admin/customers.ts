@@ -34,9 +34,25 @@ adminCustomerRoutes.get("/", async (c) => {
       );
     }
 
-    const { page, limit, search } = parseResult.data;
+    const { page, limit, search, period } = parseResult.data;
     const db = c.get("db");
     const usersCol = db.collection<ClientUserDoc>(COLLECTIONS.CLIENT_USERS);
+
+    // Build date filter based on period
+    let dateFilter: Record<string, any> = {};
+    if (period && period !== "all") {
+      const now = new Date();
+      let cutoffDate: Date;
+      if (period === "30d") {
+        cutoffDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      } else if (period === "quarterly") {
+        cutoffDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+      } else {
+        // yearly
+        cutoffDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+      }
+      dateFilter = { createdAt: { $gte: cutoffDate } };
+    }
 
     const pipeline: any[] = [
       {
@@ -48,6 +64,7 @@ adminCustomerRoutes.get("/", async (c) => {
               $match: {
                 $expr: { $eq: ["$userId", "$$uId"] },
                 status: { $nin: ["pending_payment", "expired"] },
+                ...dateFilter,
               },
             },
             {
@@ -75,6 +92,12 @@ adminCustomerRoutes.get("/", async (c) => {
         },
       },
     ];
+
+    if (period && period !== "all") {
+      pipeline.push({
+        $match: { orderCount: { $gt: 0 } },
+      });
+    }
 
     if (search && search.trim()) {
       const regex = { $regex: escapeRegex(search.trim()), $options: "i" };
