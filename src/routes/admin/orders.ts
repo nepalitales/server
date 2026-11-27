@@ -12,6 +12,7 @@ import { getIstDateTime } from "../../lib/order-window";
 import {
   adminUpdateOrderStatusSchema,
   adminCancelOrderSchema,
+  adminCancelledOrdersQuerySchema,
   reportsQuerySchema,
 } from "../../schemas";
 import { formatZodErrors, escapeRegex } from "../../utils";
@@ -302,15 +303,37 @@ adminOrderRoutes.post("/cleanup-expired", async (c) => {
  */
 adminOrderRoutes.get("/cancelled", async (c) => {
   try {
+    const parsed = adminCancelledOrdersQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json(
+        {
+          success: false,
+          message: "Invalid query parameters",
+          errors: formatZodErrors(parsed.error),
+        },
+        400,
+      );
+    }
+
+    const { period } = parsed.data;
     const db = c.get("db");
     const ordersCol = db.collection<OrderDoc>(COLLECTIONS.ORDERS);
 
+    const filter: Record<string, any> = {
+      status: { $in: ["cancelled_by_customer", "cancelled_by_admin"] },
+    };
+
+    if (period !== "all") {
+      const now = new Date();
+      const days = period === "30d" ? 30 : period === "quarterly" ? 90 : 365;
+      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      filter.createdAt = { $gte: cutoffDate };
+    }
+
     const cancelledOrders = await ordersCol
-      .find({
-        status: { $in: ["cancelled_by_customer", "cancelled_by_admin"] },
-      })
-      .sort({ updatedAt: -1 })
-      .limit(100)
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .limit(200)
       .toArray();
 
     const totalRefunded = cancelledOrders.reduce((sum, o) => {
@@ -319,6 +342,7 @@ adminOrderRoutes.get("/cancelled", async (c) => {
 
     return c.json({
       success: true,
+      period,
       cancelledOrders,
       count: cancelledOrders.length,
       totalRefundedAmount: totalRefunded,
