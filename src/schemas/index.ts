@@ -621,6 +621,7 @@ export const adminCustomersQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   search: z.string().trim().optional(),
+  period: z.enum(["30d", "quarterly", "yearly", "all"]).optional().default("all"),
 });
 
 export const inventoryPrepQuerySchema = z.object({
