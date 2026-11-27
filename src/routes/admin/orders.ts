@@ -182,11 +182,15 @@ adminOrderRoutes.get("/", async (c) => {
 
     if (search) {
       const sanitized = escapeRegex(search.slice(0, 100));
-      filter.$or = [
+      const digitsOnly = search.replace(/\D/g, "");
+      const searchConditions: Record<string, unknown>[] = [
         { orderNumber: { $regex: sanitized, $options: "i" } },
         { "customer.name": { $regex: sanitized, $options: "i" } },
-        { "customer.phone": { $regex: escapeRegex(search.replace(/\D/g, "")) } },
       ];
+      if (digitsOnly.length > 0) {
+        searchConditions.push({ "customer.phone": { $regex: escapeRegex(digitsOnly) } });
+      }
+      filter.$or = searchConditions;
     }
 
     const baseDateFilter: Record<string, unknown> = {};
