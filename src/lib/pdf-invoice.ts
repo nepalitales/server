@@ -27,11 +27,20 @@ interface ReceiptLine {
   bold?: boolean;
 }
 
+export interface GenerateInvoicePdfOptions {
+  includePrices?: boolean;
+}
+
 /**
  * Generates an authentic 80mm thermal receipt PDF for a Nepali Tales order.
  * Pure vector pdf-lib, runs seamlessly on Cloudflare Workers.
+ * Customer invoices include itemized prices and totals by default; kitchen/admin bills omit prices.
  */
-export async function generateOrderInvoicePdf(order: OrderDoc): Promise<Uint8Array> {
+export async function generateOrderInvoicePdf(
+  order: OrderDoc,
+  options: GenerateInvoicePdfOptions = {},
+): Promise<Uint8Array> {
+  const includePrices = options.includePrices !== false;
   const pdfDoc = await PDFDocument.create();
 
   const font = await pdfDoc.embedFont(StandardFonts.Courier);
@@ -111,27 +120,30 @@ export async function generateOrderInvoicePdf(order: OrderDoc): Promise<Uint8Arr
 
   lines.push(divider);
 
-  // 3. Item Breakdown Table (Product Name & Quantity only)
+  // 3. Item Breakdown Table
   lines.push({
-    left: "Product Name",
-    right: "Qty",
+    left: includePrices ? "Item" : "Product Name",
+    right: includePrices ? "Price Qty Total" : "Qty",
     bold: true,
   });
 
   for (const item of order.items) {
-    const qtyStr = String(item.quantity);
-    const maxItemNameLen = COLS - qtyStr.length - 2;
+    const itemRight = includePrices
+      ? `${String(item.price).padStart(5)} ${String(item.quantity).padStart(3)} ${String(item.subtotal).padStart(6)}`
+      : String(item.quantity);
+    const colGap = includePrices ? 1 : 2;
+    const maxItemNameLen = COLS - itemRight.length - colGap;
 
     if (item.productName.length <= maxItemNameLen) {
       lines.push({
         left: item.productName,
-        right: qtyStr,
+        right: itemRight,
       });
     } else {
       const itemWrapped = wrapText(item.productName, maxItemNameLen);
       lines.push({
         left: itemWrapped[0] ?? item.productName,
-        right: qtyStr,
+        right: itemRight,
       });
       for (let i = 1; i < itemWrapped.length; i++) {
         lines.push({ text: `  ${itemWrapped[i]}` });
@@ -140,13 +152,15 @@ export async function generateOrderInvoicePdf(order: OrderDoc): Promise<Uint8Arr
 
     if (item.addons && item.addons.length > 0) {
       for (const add of item.addons) {
-        const addInfo = `+ ${add.name}`;
-        const addQty = String(add.quantity);
-        if (addInfo.length + addQty.length + 2 <= COLS) {
-          lines.push({ left: `  ${addInfo}`, right: addQty });
+        const addInfo = includePrices
+          ? `+ ${add.name} (${add.quantity}x @ ${add.price})`
+          : `+ ${add.name}`;
+        const addRight = includePrices ? String(add.subtotal) : String(add.quantity);
+        if (addInfo.length + addRight.length + colGap <= COLS) {
+          lines.push({ left: `  ${addInfo}`, right: addRight });
         } else {
           lines.push({ text: `  ${addInfo}` });
-          lines.push({ right: addQty });
+          lines.push({ right: addRight });
         }
       }
     }
@@ -154,13 +168,44 @@ export async function generateOrderInvoicePdf(order: OrderDoc): Promise<Uint8Arr
 
   lines.push(divider);
 
-  // 4. Fulfillment & Payment Mode
+  // 4. Totals (Customer) or Fulfillment & Payment Mode (Kitchen)
   const paymentMode = order.payment?.provider ? order.payment.provider.toUpperCase() : "ONLINE";
-  lines.push({
-    left: `Mode: ${paymentMode === "RAZORPAY" ? "Online (Pre-Paid)" : paymentMode}`,
-    right: isPickup ? "Self-Pickup" : "Delivery",
-    bold: true,
-  });
+  if (includePrices) {
+    lines.push({
+      left: "Sub-Total:",
+      right: `INR ${order.itemTotal}`,
+    });
+    if (isPickup) {
+      lines.push({
+        left: "Fulfillment:",
+        right: "Self-Pickup (Free)",
+      });
+    } else {
+      lines.push({
+        left: "Delivery Fee:",
+        right: order.deliveryFee > 0 ? `INR ${order.deliveryFee}` : "As per Borzo/Porter",
+      });
+    }
+
+    if (order.discount > 0) {
+      lines.push({
+        left: "Discount:",
+        right: `-INR ${order.discount}`,
+      });
+    }
+
+    lines.push({
+      left: `Mode: ${paymentMode === "RAZORPAY" ? "Online" : paymentMode}`,
+      right: `Total: INR ${order.totalAmount}`,
+      bold: true,
+    });
+  } else {
+    lines.push({
+      left: `Mode: ${paymentMode === "RAZORPAY" ? "Online (Pre-Paid)" : paymentMode}`,
+      right: isPickup ? "Self-Pickup" : "Delivery",
+      bold: true,
+    });
+  }
 
   lines.push(divider);
 

@@ -255,8 +255,11 @@ export async function sendOrderConfirmationEmail(
       <td style="padding: 8px 0 8px 16px; border-bottom: 1px solid #f3f4f6; font-size: 13px; color: #4b5563;">
         + ${addon.name}
       </td>
-      <td style="padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; color: #4b5563; text-align: right;">
+      <td style="padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; color: #4b5563; text-align: center;">
         × ${addon.quantity}
+      </td>
+      <td style="padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; font-weight: 600; color: #111827; text-align: right;">
+        ₹${addon.subtotal}
       </td>
     </tr>`,
         )
@@ -267,8 +270,11 @@ export async function sendOrderConfirmationEmail(
       <td style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; color: #1f2937;">
         <strong>${item.productName}</strong>
       </td>
-      <td style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; font-weight: 600; color: #111827; text-align: right;">
+      <td style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; color: #4b5563; text-align: center;">
         × ${item.quantity}
+      </td>
+      <td style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; font-weight: 600; color: #111827; text-align: right;">
+        ₹${item.subtotal}
       </td>
     </tr>${addonRows}`;
     })
@@ -282,10 +288,10 @@ export async function sendOrderConfirmationEmail(
     order.deliveryAddress?.street ||
     "Metropolis Rivera, Kasarvadavali, Thane";
 
-  const subject = `Order Confirmed: #${order.orderNumber} - Nepali Tales`;
+  const subject = `Order Confirmed: #${order.orderNumber} (₹${order.totalAmount}) - Nepali Tales`;
   const text =
-    `Namaste ${order.customer.name}! Your ${fulfillmentLabel.toLowerCase()} order #${order.orderNumber} is confirmed.\n` +
-    `Items: ${order.items.map((i) => `${i.productName} x${i.quantity}`).join(", ")}\n` +
+    `Namaste ${order.customer.name}! Your ${fulfillmentLabel.toLowerCase()} order #${order.orderNumber} for ₹${order.totalAmount} is confirmed.\n` +
+    `Items: ${order.items.map((i) => `${i.productName} x${i.quantity} (₹${i.subtotal})`).join(", ")}\n` +
     `${fulfillmentLabel}: ${fulfillmentAddress}\n` +
     `Cancellation Deadline: You can cancel before ${formattedCancelTime} if needed.\n` +
     `Thank you for ordering authentic Nepali food!`;
@@ -325,8 +331,9 @@ export async function sendOrderConfirmationEmail(
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 20px;">
                 <thead>
                   <tr style="border-bottom: 2px solid #e5e7eb;">
-                    <th align="left" style="padding-bottom: 8px; font-size: 12px; color: #6b7280; text-transform: uppercase;">Product Name</th>
-                    <th align="right" style="padding-bottom: 8px; font-size: 12px; color: #6b7280; text-transform: uppercase;">Qty</th>
+                    <th align="left" style="padding-bottom: 8px; font-size: 12px; color: #6b7280; text-transform: uppercase;">Item</th>
+                    <th align="center" style="padding-bottom: 8px; font-size: 12px; color: #6b7280; text-transform: uppercase;">Qty</th>
+                    <th align="right" style="padding-bottom: 8px; font-size: 12px; color: #6b7280; text-transform: uppercase;">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -334,15 +341,26 @@ export async function sendOrderConfirmationEmail(
                 </tbody>
               </table>
 
-              <!-- Order Mode / Payment Status -->
+              <!-- Bill Totals -->
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 24px; background-color: #f9fafb; padding: 14px 16px; border-radius: 8px;">
                 <tr>
-                  <td style="padding: 4px 0; font-size: 13px; color: #6b7280;">Payment Status</td>
-                  <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 700; color: #15803d;">Paid via Razorpay</td>
+                  <td style="padding: 4px 0; font-size: 13px; color: #6b7280;">Item Total</td>
+                  <td align="right" style="padding: 4px 0; font-size: 13px; color: #1f2937;">₹${order.itemTotal}</td>
                 </tr>
-                <tr>
+                ${isPickup ? `<tr>
                   <td style="padding: 4px 0; font-size: 13px; color: #6b7280;">Fulfillment</td>
-                  <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 700; color: #111827;">${isPickup ? "Self-Pickup" : "Doorstep Delivery"}</td>
+                  <td align="right" style="padding: 4px 0; font-size: 13px; color: #15803d;">Self-Pickup (Free)</td>
+                </tr>` : `<tr>
+                  <td style="padding: 4px 0; font-size: 13px; color: #6b7280;">Delivery Fee</td>
+                  <td align="right" style="padding: 4px 0; font-size: 13px; color: #1f2937;">${order.deliveryFee > 0 ? `₹${order.deliveryFee}` : "As per Borzo/Porter service"}</td>
+                </tr>`}
+                ${order.discount > 0 ? `<tr>
+                  <td style="padding: 4px 0; font-size: 13px; color: #15803d;">Discount</td>
+                  <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 600; color: #15803d;">-₹${order.discount}</td>
+                </tr>` : ""}
+                <tr>
+                  <td style="padding: 8px 0 0 0; font-size: 15px; font-weight: 700; color: #111827; border-top: 1px solid #e5e7eb;">Total Paid</td>
+                  <td align="right" style="padding: 8px 0 0 0; font-size: 17px; font-weight: 800; color: #b91c1c; border-top: 1px solid #e5e7eb;">₹${order.totalAmount}</td>
                 </tr>
               </table>
 
@@ -373,10 +391,10 @@ export async function sendOrderConfirmationEmail(
 </html>
   `.trim();
 
-  // Generate official itemized PDF invoice attachment
+  // Generate official itemized PDF invoice attachment (with prices for customer; price-free for kitchen admin)
   let attachments: EmailAttachment[] | undefined;
   try {
-    const pdfBytes = await generateOrderInvoicePdf(order);
+    const pdfBytes = await generateOrderInvoicePdf(order, { includePrices: true });
     const base64Pdf = uint8ArrayToBase64(pdfBytes);
     attachments = [
       {
@@ -388,9 +406,13 @@ export async function sendOrderConfirmationEmail(
     console.error("[Resend] Failed to generate PDF invoice attachment:", pdfErr);
   }
 
-  // 1. Send confirmation to customer if email is provided (with invoice PDF attached)
+  // 1. Send confirmation to customer if email is provided (with itemized invoice PDF attached)
+  let customerSendResult: SendEmailResult = {
+    success: true,
+    provider: apiKey ? "resend" : "dev_simulated",
+  };
   if (customerEmail) {
-    await sendEmail({
+    customerSendResult = await sendEmail({
       to: customerEmail,
       subject,
       html,
@@ -402,8 +424,20 @@ export async function sendOrderConfirmationEmail(
     });
   }
 
-  // 2. Send notification to Kitchen Admin if configured (with invoice PDF attached)
+  // 2. Send notification to Kitchen Admin if configured (with price-free kitchen receipt PDF attached)
   if (adminEmail && adminEmail !== customerEmail) {
+    let adminAttachments: EmailAttachment[] | undefined;
+    try {
+      const kitchenPdfBytes = await generateOrderInvoicePdf(order, { includePrices: false });
+      adminAttachments = [
+        {
+          filename: `Kitchen_Receipt_${order.orderNumber}.pdf`,
+          content: uint8ArrayToBase64(kitchenPdfBytes),
+        },
+      ];
+    } catch (pdfErr) {
+      console.error("[Resend] Failed to generate kitchen PDF attachment:", pdfErr);
+    }
     const adminSubject = `New Kitchen Order: #${order.orderNumber} (₹${order.totalAmount}) - ${order.customer.name}`;
     await sendEmail({
       to: adminEmail,
@@ -413,14 +447,11 @@ export async function sendOrderConfirmationEmail(
       apiKey,
       from: fromEmail,
       isDevelopment,
-      attachments,
+      attachments: adminAttachments,
     }).catch((e) => console.error("Failed to notify kitchen admin email:", e));
   }
 
-  return {
-    success: true,
-    provider: apiKey ? "resend" : "dev_simulated",
-  };
+  return customerSendResult;
 }
 
 // ─── 3. Real-time Order Status Updates (Courier / Delivery) ─────────────

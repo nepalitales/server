@@ -876,7 +876,7 @@ adminOrderRoutes.get("/:orderId/invoice.pdf", async (c) => {
       return c.json({ success: false, message: "Order not found" }, 404);
     }
 
-    const pdfBytes = await generateOrderInvoicePdf(order);
+    const pdfBytes = await generateOrderInvoicePdf(order, { includePrices: false });
 
     return new Response(pdfBytes, {
       status: 200,
