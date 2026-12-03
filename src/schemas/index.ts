@@ -625,7 +625,7 @@ export const adminCustomersQuerySchema = z.object({
 });
 
 export const adminCancelledOrdersQuerySchema = z.object({
-  period: z.enum(["30d", "quarterly", "yearly", "all"]).optional().default("30d"),
+  period: z.enum(["monthly", "30d", "quarterly", "yearly", "all"]).optional().default("monthly"),
 });
 
 export const inventoryPrepQuerySchema = z.object({

@@ -334,6 +334,56 @@ adminOrderRoutes.post("/cleanup-expired", async (c) => {
 
 // ─── 3. View Cancelled Orders (Auto & Manual Refunds) ─────────────
 
+function getIstMonthStart(year: number, month1Based: number): Date {
+  const d = new Date(Date.UTC(year, month1Based - 1, 1));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return new Date(`${y}-${m}-01T00:00:00+05:30`);
+}
+
+function getCancelledOrdersDateRange(
+  period: "monthly" | "30d" | "quarterly" | "yearly" | "all",
+): { start?: Date; end?: Date; periodLabel: string } {
+  if (period === "all") {
+    return { periodLabel: "All Time" };
+  }
+
+  const { dateStr } = getIstDateTime();
+  const curYearNum = parseInt(dateStr.slice(0, 4), 10);
+  const curMonthNum = parseInt(dateStr.slice(5, 7), 10);
+
+  if (period === "quarterly") {
+    const quarterIndex = Math.floor((curMonthNum - 1) / 3);
+    const quarterStartMonth = quarterIndex * 3 + 1;
+    const quarterRanges = ["Jan – Mar", "Apr – Jun", "Jul – Sep", "Oct – Dec"];
+    return {
+      start: getIstMonthStart(curYearNum, quarterStartMonth),
+      end: getIstMonthStart(curYearNum, quarterStartMonth + 3),
+      periodLabel: `Q${quarterIndex + 1} ${curYearNum} (${quarterRanges[quarterIndex]})`,
+    };
+  }
+
+  if (period === "yearly") {
+    return {
+      start: getIstMonthStart(curYearNum, 1),
+      end: getIstMonthStart(curYearNum + 1, 1),
+      periodLabel: String(curYearNum),
+    };
+  }
+
+  const start = getIstMonthStart(curYearNum, curMonthNum);
+  const end = getIstMonthStart(curYearNum, curMonthNum + 1);
+  const periodLabel = new Date(
+    `${curYearNum}-${String(curMonthNum).padStart(2, "0")}-01T12:00:00+05:30`,
+  ).toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "long",
+    year: "numeric",
+  });
+
+  return { start, end, periodLabel };
+}
+
 /**
  * GET /api/admin/orders/cancelled
  *
@@ -357,33 +407,44 @@ adminOrderRoutes.get("/cancelled", async (c) => {
     const db = c.get("db");
     const ordersCol = db.collection<OrderDoc>(COLLECTIONS.ORDERS);
 
+    const { start, end, periodLabel } = getCancelledOrdersDateRange(period);
     const filter: Record<string, any> = {
       status: { $in: ["cancelled_by_customer", "cancelled_by_admin"] },
     };
 
-    if (period !== "all") {
-      const now = new Date();
-      const days = period === "30d" ? 30 : period === "quarterly" ? 90 : 365;
-      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-      filter.createdAt = { $gte: cutoffDate };
+    if (start && end) {
+      filter.createdAt = { $gte: start, $lt: end };
     }
 
-    const cancelledOrders = await ordersCol
-      .find(filter)
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .toArray();
+    const [cancelledOrders, statsAgg] = await Promise.all([
+      ordersCol
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .toArray(),
+      ordersCol
+        .aggregate<{ totalCount: number; totalRefunded: number }>([
+          { $match: filter },
+          {
+            $group: {
+              _id: null,
+              totalCount: { $sum: 1 },
+              totalRefunded: { $sum: { $ifNull: ["$refund.amount", 0] } },
+            },
+          },
+        ])
+        .toArray(),
+    ]);
 
-    const totalRefunded = cancelledOrders.reduce((sum, o) => {
-      return sum + (o.refund?.amount || 0);
-    }, 0);
+    const stats = statsAgg[0] || { totalCount: 0, totalRefunded: 0 };
 
     return c.json({
       success: true,
       period,
+      periodLabel,
       cancelledOrders,
-      count: cancelledOrders.length,
-      totalRefundedAmount: totalRefunded,
+      count: stats.totalCount,
+      totalRefundedAmount: stats.totalRefunded,
     });
   } catch (error) {
     console.error("Admin cancelled orders error:", error);
