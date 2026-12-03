@@ -341,9 +341,29 @@ function getIstMonthStart(year: number, month1Based: number): Date {
   return new Date(`${y}-${m}-01T00:00:00+05:30`);
 }
 
+function formatIstMonthLabel(year: number, month1Based: number): string {
+  const mStr = String(month1Based).padStart(2, "0");
+  return new Date(`${year}-${mStr}-01T12:00:00+05:30`).toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "long",
+    year: "numeric",
+  });
+}
+
 function getCancelledOrdersDateRange(
   period: "monthly" | "30d" | "quarterly" | "yearly" | "all",
+  month?: string,
 ): { start?: Date; end?: Date; periodLabel: string } {
+  if (month) {
+    const yearNum = parseInt(month.slice(0, 4), 10);
+    const monthNum = parseInt(month.slice(5, 7), 10);
+    return {
+      start: getIstMonthStart(yearNum, monthNum),
+      end: getIstMonthStart(yearNum, monthNum + 1),
+      periodLabel: formatIstMonthLabel(yearNum, monthNum),
+    };
+  }
+
   if (period === "all") {
     return { periodLabel: "All Time" };
   }
@@ -371,17 +391,11 @@ function getCancelledOrdersDateRange(
     };
   }
 
-  const start = getIstMonthStart(curYearNum, curMonthNum);
-  const end = getIstMonthStart(curYearNum, curMonthNum + 1);
-  const periodLabel = new Date(
-    `${curYearNum}-${String(curMonthNum).padStart(2, "0")}-01T12:00:00+05:30`,
-  ).toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    month: "long",
-    year: "numeric",
-  });
-
-  return { start, end, periodLabel };
+  return {
+    start: getIstMonthStart(curYearNum, curMonthNum),
+    end: getIstMonthStart(curYearNum, curMonthNum + 1),
+    periodLabel: formatIstMonthLabel(curYearNum, curMonthNum),
+  };
 }
 
 /**
@@ -403,11 +417,11 @@ adminOrderRoutes.get("/cancelled", async (c) => {
       );
     }
 
-    const { period } = parsed.data;
+    const { period, month } = parsed.data;
     const db = c.get("db");
     const ordersCol = db.collection<OrderDoc>(COLLECTIONS.ORDERS);
 
-    const { start, end, periodLabel } = getCancelledOrdersDateRange(period);
+    const { start, end, periodLabel } = getCancelledOrdersDateRange(period, month);
     const filter: Record<string, any> = {
       status: { $in: ["cancelled_by_customer", "cancelled_by_admin"] },
     };
@@ -441,6 +455,7 @@ adminOrderRoutes.get("/cancelled", async (c) => {
     return c.json({
       success: true,
       period,
+      ...(month ? { month } : {}),
       periodLabel,
       cancelledOrders,
       count: stats.totalCount,

@@ -626,6 +626,10 @@ export const adminCustomersQuerySchema = z.object({
 
 export const adminCancelledOrdersQuerySchema = z.object({
   period: z.enum(["monthly", "30d", "quarterly", "yearly", "all"]).optional().default("monthly"),
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Month must be in YYYY-MM format")
+    .optional(),
 });
 
 export const inventoryPrepQuerySchema = z.object({
