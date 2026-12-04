@@ -38,6 +38,14 @@ export interface SendEmailResult {
   error?: string;
 }
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 /**
  * Base email sender utilizing the Resend REST API (Cloudflare Workers native fetch).
  */
@@ -288,11 +296,14 @@ export async function sendOrderConfirmationEmail(
     order.deliveryAddress?.street ||
     "Metropolis Rivera, Kasarvadavali, Thane";
 
+  const customerOrderNote = order.notes?.trim() || "";
+
   const subject = `Order Confirmed: #${order.orderNumber} (₹${order.totalAmount}) - Nepali Tales`;
   const text =
     `Namaste ${order.customer.name}! Your ${fulfillmentLabel.toLowerCase()} order #${order.orderNumber} for ₹${order.totalAmount} is confirmed.\n` +
     `Items: ${order.items.map((i) => `${i.productName} x${i.quantity} (₹${i.subtotal})`).join(", ")}\n` +
     `${fulfillmentLabel}: ${fulfillmentAddress}\n` +
+    (customerOrderNote ? `Customer Note: ${customerOrderNote}\n` : "") +
     `Cancellation Deadline: You can cancel before ${formattedCancelTime} if needed.\n` +
     `Thank you for ordering authentic Nepali food!`;
 
@@ -368,7 +379,8 @@ export async function sendOrderConfirmationEmail(
               <p style="margin: 0 0 4px 0; font-size: 14px; line-height: 20px; color: #374151;">
                 ${fulfillmentAddress}
               </p>
-              ${order.deliveryAddress?.borzoFormat?.note ? `<p style="margin: 0 0 4px 0; font-size: 13px; color: #6b7280;">Note: ${order.deliveryAddress.borzoFormat.note}</p>` : ""}
+              ${order.deliveryAddress?.borzoFormat?.note ? `<p style="margin: 0 0 4px 0; font-size: 13px; color: #6b7280;">Note: ${escapeHtml(order.deliveryAddress.borzoFormat.note)}</p>` : ""}
+              ${customerOrderNote && customerOrderNote !== order.deliveryAddress?.borzoFormat?.note?.trim() ? `<p style="margin: 0 0 4px 0; font-size: 13px; color: #b91c1c; font-weight: 600;">Customer Note: ${escapeHtml(customerOrderNote)}</p>` : ""}
               <p style="margin: 4px 0 0 0; font-size: 13px; color: #6b7280;">
                 Slot: <strong>${order.dispatchSlot?.label || "Tomorrow Morning"}</strong>
               </p>
@@ -658,6 +670,7 @@ export async function sendOrderStatusEmail(
                 <p style="margin: 0; font-size: 14px; font-weight: 600; color: #111827;">${(order.orderType || "delivery") === "pickup" ? "Metropolis Riveria, Kasarvadavali, Thane" : (order.deliveryAddress?.street || order.deliveryAddress?.borzoFormat?.address || "Thane, Maharashtra")}</p>
                 <p style="margin: 6px 0 0 0; font-size: 12px; color: #6b7280;">Scheduled Slot: <strong>${order.dispatchDate || ""} (${order.dispatchSlot?.label || "Scheduled"})</strong></p>
                 <p style="margin: 2px 0 0 0; font-size: 12px; color: #6b7280;">Total Amount: <strong>₹${order.totalAmount}</strong></p>
+                ${order.notes?.trim() ? `<p style="margin: 4px 0 0 0; font-size: 12px; color: #b91c1c; font-weight: 600;">Customer Note: ${escapeHtml(order.notes.trim())}</p>` : ""}
               </div>
 
               ${itemsSummaryHtml}

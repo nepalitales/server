@@ -111,10 +111,17 @@ export async function generateOrderInvoicePdf(
     lines.push({ text: l });
   }
 
-  const note = order.deliveryAddress?.borzoFormat?.note || order.deliveryAddress?.landmark;
-  if (note) {
-    for (const l of wrapText(`Note: ${note}`, COLS)) {
+  const addressNote = (order.deliveryAddress?.borzoFormat?.note || order.deliveryAddress?.landmark || "").trim();
+  if (addressNote) {
+    for (const l of wrapText(`Note: ${addressNote}`, COLS)) {
       lines.push({ text: l });
+    }
+  }
+
+  const customerOrderNote = order.notes?.trim() || "";
+  if (customerOrderNote && customerOrderNote !== addressNote) {
+    for (const l of wrapText(`Customer Note: ${customerOrderNote}`, COLS)) {
+      lines.push({ text: l, bold: true });
     }
   }
 

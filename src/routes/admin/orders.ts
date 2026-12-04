@@ -888,6 +888,7 @@ adminOrderRoutes.get("/:orderId/bill", async (c) => {
         orderType: order.orderType || "delivery",
         dispatchDate: order.dispatchDate,
         dispatchSlot: order.dispatchSlot?.label,
+        notes: order.notes?.trim() || undefined,
       },
       customer: {
         name: order.customer.name,
