@@ -4,7 +4,7 @@ import { COLLECTIONS } from "../../lib/db";
 import { authMiddleware } from "../../middleware/auth";
 import { adminCustomersQuerySchema } from "../../schemas";
 import { formatZodErrors, escapeRegex } from "../../utils";
-import type { ClientUserDoc } from "../../types";
+import type { ClientUserDoc, OrderDoc } from "../../types";
 
 export const adminCustomerRoutes = new Hono<AppBindings>();
 
@@ -219,6 +219,66 @@ adminCustomerRoutes.get("/", async (c) => {
       {
         success: false,
         message: "Failed to fetch customers: " + (error?.message || "Unknown error"),
+      },
+      500,
+    );
+  }
+});
+
+/**
+ * GET /api/admin/customers/:userId/orders
+ *
+ * Returns a customer's profile summary and chronological order history
+ * (excluding unpaid pending_payment / expired checkouts).
+ */
+adminCustomerRoutes.get("/:userId/orders", async (c) => {
+  try {
+    const userId = c.req.param("userId");
+    const db = c.get("db");
+    const usersCol = db.collection<ClientUserDoc>(COLLECTIONS.CLIENT_USERS);
+    const ordersCol = db.collection<OrderDoc>(COLLECTIONS.ORDERS);
+
+    const [customerDoc, orders] = await Promise.all([
+      usersCol.findOne({ id: userId }),
+      ordersCol
+        .find({
+          userId,
+          status: { $nin: ["pending_payment", "expired"] },
+        })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .toArray(),
+    ]);
+
+    if (!customerDoc && orders.length === 0) {
+      return c.json({ success: false, message: "Customer not found" }, 404);
+    }
+
+    const totalSpent = orders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+    const lastOrderAt = orders[0]?.createdAt ?? null;
+
+    return c.json({
+      success: true,
+      customer: {
+        userId,
+        username: customerDoc?.username || orders[0]?.customer?.name || "Customer",
+        phone: customerDoc?.phone || orders[0]?.customer?.phone || "",
+        email: customerDoc?.email || orders[0]?.customer?.email || "",
+        createdAt: customerDoc?.createdAt ?? null,
+      },
+      summary: {
+        totalOrders: orders.length,
+        totalSpent,
+        lastOrderAt,
+      },
+      orders,
+    });
+  } catch (error: any) {
+    console.error("[Admin Customer Orders API Error]:", error);
+    return c.json(
+      {
+        success: false,
+        message: "Failed to fetch customer order history: " + (error?.message || "Unknown error"),
       },
       500,
     );
